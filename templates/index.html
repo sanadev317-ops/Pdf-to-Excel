@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDF → Excel Extractor</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #F7F6F2;
+    --surface:  #FFFFFF;
+    --border:   #E0DDD6;
+    --border2:  #C8C4BB;
+    --text:     #1A1917;
+    --muted:    #6B6860;
+    --accent:   #2563EB;
+    --accent-l: #EFF4FF;
+    --success:  #16A34A;
+    --success-l:#F0FDF4;
+    --warn:     #B45309;
+    --warn-l:   #FFFBEB;
+    --danger:   #DC2626;
+    --danger-l: #FEF2F2;
+    --radius:   10px;
+    --mono:     'Courier New', monospace;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── top bar ── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 2rem;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  header .logo {
+    width: 28px; height: 28px;
+    background: var(--accent);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  header .logo svg { width: 16px; height: 16px; fill: #fff; }
+  header h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  header span { font-size: 13px; color: var(--muted); margin-left: 4px; }
+
+  /* ── main layout ── */
+  main {
+    flex: 1;
+    max-width: 720px;
+    width: 100%;
+    margin: 3rem auto;
+    padding: 0 1.5rem;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.75rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 1rem;
+  }
+
+  /* ── drop zone ── */
+  #dropZone {
+    border: 2px dashed var(--border2);
+    border-radius: var(--radius);
+    padding: 3rem 2rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+  #dropZone:hover, #dropZone.over {
+    border-color: var(--accent);
+    background: var(--accent-l);
+  }
+  #dropZone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  #dropZone .icon {
+    width: 48px; height: 48px;
+    background: #F0F0ED;
+    border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    margin: 0 auto 1rem;
+  }
+  #dropZone .icon svg { width: 24px; height: 24px; stroke: var(--muted); fill: none; stroke-width: 1.5; }
+  #dropZone p { font-size: 14px; color: var(--muted); }
+  #dropZone p strong { color: var(--accent); font-weight: 600; }
+  #dropZone .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+  /* ── progress ── */
+  #progressCard { display: none; }
+
+  .file-header {
+    display: flex; align-items: center; gap: 10px;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1rem;
+  }
+  .file-icon {
+    width: 36px; height: 36px; border-radius: 8px;
+    background: #FEE2E2;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .file-icon svg { width: 18px; height: 18px; fill: #DC2626; }
+  .file-name { font-weight: 600; font-size: 14px; }
+  .file-size { font-size: 12px; color: var(--muted); }
+  .badge {
+    margin-left: auto; font-size: 11px; font-weight: 600;
+    padding: 3px 10px; border-radius: 99px;
+    background: var(--success-l); color: var(--success);
+    display: none;
+  }
+
+  .step { display: flex; align-items: flex-start; gap: 12px; padding: 8px 0; }
+  .step + .step { border-top: 1px solid var(--border); }
+  .step-dot {
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0; margin-top: 1px;
+    display: flex; align-items: center; justify-content: center; font-size: 12px;
+    border: 1.5px solid var(--border2); color: var(--muted); background: var(--bg);
+    transition: all 0.2s;
+  }
+  .step-dot.active { border-color: var(--accent); background: var(--accent-l); }
+  .step-dot.done   { border-color: var(--success); background: var(--success-l); color: var(--success); }
+  .step-dot.error  { border-color: var(--danger);  background: var(--danger-l);  color: var(--danger); }
+  .step-dot svg    { width: 13px; height: 13px; }
+  .spin { animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .step-body { flex: 1; }
+  .step-label { font-size: 14px; font-weight: 500; }
+  .step-sub   { font-size: 12px; color: var(--muted); margin-top: 1px; }
+
+  /* ── log console ── */
+  #logBox {
+    background: #1A1917;
+    color: #A8F0A8;
+    border-radius: 8px;
+    padding: 1rem;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.7;
+    max-height: 180px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    display: none;
+    margin-top: 1rem;
+  }
+
+  /* ── result ── */
+  #resultCard { display: none; }
+  .result-inner {
+    display: flex; align-items: center; gap: 16px;
+  }
+  .result-icon {
+    width: 52px; height: 52px; border-radius: 12px;
+    background: var(--success-l);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .result-icon svg { width: 26px; height: 26px; stroke: var(--success); fill: none; stroke-width: 1.5; }
+  .result-info h2 { font-size: 15px; font-weight: 600; }
+  .result-info p  { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+  .btn-row { display: flex; gap: 10px; margin-top: 1.25rem; }
+  button {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 9px 18px; border-radius: 8px; font-size: 14px; font-weight: 500;
+    cursor: pointer; transition: opacity 0.15s, background 0.15s;
+    border: 1px solid var(--border2); background: var(--surface); color: var(--text);
+  }
+  button:hover { background: var(--bg); }
+  button svg { width: 15px; height: 15px; }
+  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-primary:hover { opacity: 0.88; background: var(--accent); }
+
+  /* ── error ── */
+  #errorCard {
+    display: none;
+    background: var(--danger-l);
+    border: 1px solid #FECACA;
+    border-radius: var(--radius);
+    padding: 1rem 1.25rem;
+    font-size: 14px;
+    color: var(--danger);
+    margin-bottom: 1.25rem;
+  }
+
+  /* ── info box ── */
+  .info-box {
+    background: var(--warn-l);
+    border: 1px solid #FDE68A;
+    border-radius: 8px;
+    padding: 0.875rem 1rem;
+    font-size: 13px;
+    color: var(--warn);
+    line-height: 1.6;
+  }
+  .info-box strong { display: block; margin-bottom: 4px; }
+
+  footer {
+    text-align: center;
+    padding: 1.5rem;
+    font-size: 12px;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 16 16"><path d="M2 2h8l4 4v8H2V2z"/></svg>
+  </div>
+  <h1>PDF → Excel</h1>
+  <span>Table Extractor</span>
+</header>
+
+<main>
+
+  <!-- upload card -->
+  <div class="card" id="uploadCard">
+    <div class="card-title">Upload PDF</div>
+    <div id="dropZone">
+      <input type="file" id="fileInput" accept=".pdf">
+      <div class="icon">
+        <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      </div>
+      <p><strong>Click to upload</strong> or drag & drop</p>
+      <p class="hint">PDF files only · Max 50 MB</p>
+    </div>
+  </div>
+
+  <!-- error box -->
+  <div id="errorCard"></div>
+
+  <!-- progress card -->
+  <div class="card" id="progressCard">
+    <div class="file-header">
+      <div class="file-icon">
+        <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      </div>
+      <div>
+        <div class="file-name" id="fileName">file.pdf</div>
+        <div class="file-size" id="fileSize">—</div>
+      </div>
+      <div class="badge" id="doneBadge">✓ Ready</div>
+    </div>
+
+    <div class="step" id="s1">
+      <div class="step-dot" id="d1">1</div>
+      <div class="step-body">
+        <div class="step-label">Reading PDF</div>
+        <div class="step-sub" id="sub1">Waiting...</div>
+      </div>
+    </div>
+    <div class="step" id="s2">
+      <div class="step-dot" id="d2">2</div>
+      <div class="step-body">
+        <div class="step-label">Extracting tables</div>
+        <div class="step-sub" id="sub2">Waiting...</div>
+      </div>
+    </div>
+    <div class="step" id="s3">
+      <div class="step-dot" id="d3">3</div>
+      <div class="step-body">
+        <div class="step-label">Building Excel file</div>
+        <div class="step-sub" id="sub3">Waiting...</div>
+      </div>
+    </div>
+
+    <div id="logBox"></div>
+  </div>
+
+  <!-- result card -->
+  <div class="card" id="resultCard">
+    <div class="result-inner">
+      <div class="result-icon">
+        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="result-info">
+        <h2 id="resultTitle">Extraction complete</h2>
+        <p id="resultSub">—</p>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-primary" id="downloadBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download Excel
+      </button>
+      <button id="resetBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.5"/></svg>
+        New PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- info -->
+  <div class="info-box">
+    <strong>How it works</strong>
+    Text-based PDFs are parsed directly (fast). Scanned or image PDFs go through OCR — grid lines are removed automatically before recognition. Works best with clear, high-contrast prints.
+  </div>
+
+</main>
+
+<footer>PDF → Excel Extractor · Local tool · No data leaves your machine</footer>
+
+<script>
+let jobId = null;
+let pollTimer = null;
+let logLines = 0;
+
+const dropZone   = document.getElementById('dropZone');
+const fileInput  = document.getElementById('fileInput');
+const uploadCard = document.getElementById('uploadCard');
+const progressCard = document.getElementById('progressCard');
+const resultCard = document.getElementById('resultCard');
+const errorCard  = document.getElementById('errorCard');
+const logBox     = document.getElementById('logBox');
+
+// drag & drop
+dropZone.addEventListener('dragover',  e => { e.preventDefault(); dropZone.classList.add('over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('over');
+  const f = e.dataTransfer.files[0];
+  if (f) handleFile(f);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+document.getElementById('resetBtn').addEventListener('click', reset);
+document.getElementById('downloadBtn').addEventListener('click', () => {
+  if (jobId) window.location.href = `/download/${jobId}`;
+});
+
+function handleFile(file) {
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    showError('Only PDF files are supported.');
+    return;
+  }
+  hideError();
+  reset(false);
+
+  document.getElementById('fileName').textContent = file.name;
+  document.getElementById('fileSize').textContent = formatSize(file.size);
+  uploadCard.style.display = 'none';
+  progressCard.style.display = 'block';
+
+  setStep(1, 'active', 'Uploading...');
+
+  const fd = new FormData();
+  fd.append('file', file);
+
+  fetch('/upload', { method: 'POST', body: fd })
+    .then(r => r.json())
+    .then(data => {
+      if (data.error) { showError(data.error); return; }
+      jobId = data.job_id;
+      setStep(1, 'done', 'Upload complete');
+      setStep(2, 'active', 'Detecting PDF type...');
+      logBox.style.display = 'block';
+      pollTimer = setInterval(poll, 1000);
+    })
+    .catch(() => showError('Upload failed. Is the server running?'));
+}
+
+function poll() {
+  if (!jobId) return;
+  fetch(`/status/${jobId}`)
+    .then(r => r.json())
+    .then(data => {
+      // update log
+      const newLines = data.log || [];
+      if (newLines.length > logLines) {
+        for (let i = logLines; i < newLines.length; i++) {
+          logBox.textContent += newLines[i] + '\n';
+          logBox.scrollTop = logBox.scrollHeight;
+        }
+        logLines = newLines.length;
+      }
+
+      // update steps based on log content
+      const logStr = newLines.join(' ');
+      if (logStr.includes('Pages found')) {
+        setStep(2, 'active', logStr.includes('OCR') ? 'Running OCR...' : 'Extracting tables...');
+      }
+      if (logStr.includes('[text]') || logStr.includes('[OCR]')) {
+        setStep(2, 'done', countTables(newLines) + ' table(s) found');
+        setStep(3, 'active', 'Writing Excel...');
+      }
+
+      if (data.status === 'done') {
+        clearInterval(pollTimer);
+        setStep(3, 'done', 'Excel file ready');
+        document.getElementById('doneBadge').style.display = 'block';
+        document.getElementById('resultTitle').textContent = 'Extraction complete';
+        document.getElementById('resultSub').textContent =
+          `${data.tables} table(s) extracted from your PDF`;
+        resultCard.style.display = 'block';
+        resultCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else if (data.status === 'no_tables') {
+        clearInterval(pollTimer);
+        setStep(2, 'error', 'No tables found');
+        setStep(3, 'error', 'Nothing to export');
+        showError('No tables were detected in this PDF. Make sure it contains structured tabular data.');
+      } else if (data.status === 'error') {
+        clearInterval(pollTimer);
+        setStep(2, 'error', 'Processing failed');
+        showError('An error occurred during processing. Check the log above for details.');
+      }
+    })
+    .catch(() => {});
+}
+
+function countTables(lines) {
+  return lines.filter(l => l.startsWith('[text]') || l.startsWith('[OCR]')).length;
+}
+
+const spinSVG = `<svg class="spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`;
+const checkSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>`;
+const crossSVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+
+function setStep(n, state, sub) {
+  const dot = document.getElementById(`d${n}`);
+  const subEl = document.getElementById(`sub${n}`);
+  dot.className = `step-dot ${state}`;
+  if (state === 'active') dot.innerHTML = spinSVG;
+  else if (state === 'done') dot.innerHTML = checkSVG;
+  else if (state === 'error') dot.innerHTML = crossSVG;
+  else dot.innerHTML = n;
+  if (subEl) subEl.textContent = sub;
+}
+
+function showError(msg) {
+  errorCard.textContent = msg;
+  errorCard.style.display = 'block';
+}
+function hideError() {
+  errorCard.style.display = 'none';
+}
+
+function reset(showUpload = true) {
+  clearInterval(pollTimer);
+  jobId = null; logLines = 0;
+  logBox.textContent = '';
+  logBox.style.display = 'none';
+  progressCard.style.display = 'none';
+  resultCard.style.display = 'none';
+  hideError();
+  [1,2,3].forEach(n => setStep(n, 'pending', 'Waiting...'));
+  document.getElementById('doneBadge').style.display = 'none';
+  fileInput.value = '';
+  if (showUpload) uploadCard.style.display = 'block';
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/1024/1024).toFixed(1) + ' MB';
+}
+</script>
+</body>
+</html>
